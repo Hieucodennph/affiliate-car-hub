@@ -1,0 +1,14 @@
+{
+  "name": "affiliate-hub-cms",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Affiliate hub landing page and local CMS for multi-marketplace product recommendations.",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js",
+    "hash-password": "node -e \"const crypto=require('crypto');const p=process.argv[1];if(!p)throw new Error('Usage: npm run hash-password -- your_password');const salt=crypto.randomBytes(16).toString('hex');const it=120000;const h=crypto.pbkdf2Sync(p,salt,it,32,'sha256').toString('hex');console.log(['pbkdf2',it,salt,h].join('$'))\""
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
