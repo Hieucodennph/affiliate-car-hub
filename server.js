@@ -14,6 +14,9 @@ const PUBLIC_DIR = path.join(ROOT, "public");
 const DB_FILE = process.env.DB_FILE ? path.resolve(process.env.DB_FILE) : path.join(ROOT, "data", "db.json");
 const sessions = new Map();
 const loginAttempts = new Map();
+let dbWriteQueue = Promise.resolve();
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_EVENTS = Number(process.env.MAX_TRACKING_EVENTS || 5000);
 
 const mime = {
   ".html": "text/html; charset=utf-8",
@@ -101,6 +104,18 @@ function writeDb(db) {
   fs.renameSync(tmp, DB_FILE);
 }
 
+function updateDb(mutator) {
+  const next = dbWriteQueue.then(async () => {
+    const db = readDb();
+    const result = await mutator(db);
+    if (db.events.length > MAX_EVENTS) db.events = db.events.slice(-MAX_EVENTS);
+    writeDb(db);
+    return result;
+  });
+  dbWriteQueue = next.catch(() => {});
+  return next;
+}
+
 function send(res, status, data, headers = {}) {
   const isText = typeof data === "string";
   res.writeHead(status, {
@@ -116,7 +131,14 @@ function send(res, status, data, headers = {}) {
 
 function isAuthed(req) {
   const token = (req.headers.authorization || "").replace("Bearer ", "");
-  return token && sessions.has(token);
+  if (!token || !sessions.has(token)) return false;
+  const session = sessions.get(token);
+  if (Date.now() - Number(session.createdAt || 0) > SESSION_TTL_MS) {
+    sessions.delete(token);
+    return false;
+  }
+  session.lastSeenAt = Date.now();
+  return true;
 }
 
 function requireAuth(req, res) {
@@ -588,19 +610,19 @@ async function handleApi(req, res) {
 
     if (req.method === "POST" && url.pathname === "/api/track") {
       const body = await readBody(req);
-      const db = readDb();
-      const type = body.type === "view" ? "view" : "click";
-      const target = clean(body.target);
-      const targetId = clean(body.targetId);
-      const position = clean(body.position || "unknown").slice(0, 80);
-      const marketplace = clean(body.marketplace || "unknown").slice(0, 80);
-      const source = clean(body.source || body.utmSource || "direct").slice(0, 100) || "direct";
-      const product = target === "product" ? db.products.find(p => p.id === targetId || p.slug === targetId) : null;
-      const landing = target === "landing" ? db.landings.find(l => l.id === targetId || l.slug === targetId) : null;
-      if (product) product[type === "view" ? "views" : "clicks"] = number(product[type === "view" ? "views" : "clicks"]) + 1;
-      if (landing) landing[type === "view" ? "views" : "clicks"] = number(landing[type === "view" ? "views" : "clicks"]) + 1;
-      db.events.push({ id: id("evt"), type, target, targetId, position, marketplace, source, createdAt: new Date().toISOString() });
-      writeDb(db);
+      await updateDb(db => {
+        const type = body.type === "view" ? "view" : "click";
+        const target = clean(body.target);
+        const targetId = clean(body.targetId);
+        const position = clean(body.position || "unknown").slice(0, 80);
+        const marketplace = clean(body.marketplace || "unknown").slice(0, 80);
+        const source = clean(body.source || body.utmSource || "direct").slice(0, 100) || "direct";
+        const product = target === "product" ? db.products.find(p => p.id === targetId || p.slug === targetId) : null;
+        const landing = target === "landing" ? db.landings.find(l => l.id === targetId || l.slug === targetId) : null;
+        if (product) product[type === "view" ? "views" : "clicks"] = number(product[type === "view" ? "views" : "clicks"]) + 1;
+        if (landing) landing[type === "view" ? "views" : "clicks"] = number(landing[type === "view" ? "views" : "clicks"]) + 1;
+        db.events.push({ id: id("evt"), type, target, targetId, position, marketplace, source, createdAt: new Date().toISOString() });
+      });
       return send(res, 200, { ok: true });
     }
 
@@ -611,37 +633,39 @@ async function handleApi(req, res) {
 
     if (req.method === "POST" && url.pathname === "/api/admin/products/from-url") {
       const body = await readBody(req);
-      const db = readDb();
-      const product = await draftProductFromUrl(body.url, db, body);
-      db.products.unshift(product);
-      writeDb(db);
+      const product = await updateDb(async db => {
+        const product = await draftProductFromUrl(body.url, db, body);
+        db.products.unshift(product);
+        return product;
+      });
       return send(res, 201, product);
     }
 
     if (req.method === "PUT" && url.pathname === "/api/admin/settings") {
       const body = await readBody(req);
-      const db = readDb();
-      db.settings = {
-        ...db.settings,
-        siteName: clean(body.siteName, db.settings.siteName),
-        logo: cleanUrl(body.logo, db.settings.logo),
-        favicon: cleanUrl(body.favicon, db.settings.favicon),
-        brandColor: clean(body.brandColor, db.settings.brandColor),
-        ctaText: clean(body.ctaText, db.settings.ctaText),
-        footerText: clean(body.footerText, db.settings.footerText),
-        disclaimer: clean(body.disclaimer, db.settings.disclaimer),
-        privacyPolicy: clean(body.privacyPolicy, db.settings.privacyPolicy),
-        affiliatePolicy: clean(body.affiliatePolicy, db.settings.affiliatePolicy),
-        supportedMarketplaces: Array.isArray(body.supportedMarketplaces) ? body.supportedMarketplaces.map(clean).filter(Boolean) : db.settings.supportedMarketplaces,
-        socialLinks: body.socialLinks || db.settings.socialLinks || {},
-        analytics: {
-          googleAnalyticsId: clean(body.analytics?.googleAnalyticsId, db.settings.analytics?.googleAnalyticsId),
-          metaPixelId: clean(body.analytics?.metaPixelId, db.settings.analytics?.metaPixelId),
-          tiktokPixelId: clean(body.analytics?.tiktokPixelId, db.settings.analytics?.tiktokPixelId)
-        }
-      };
-      writeDb(db);
-      return send(res, 200, db.settings);
+      const settings = await updateDb(db => {
+        db.settings = {
+          ...db.settings,
+          siteName: clean(body.siteName, db.settings.siteName),
+          logo: cleanUrl(body.logo, db.settings.logo),
+          favicon: cleanUrl(body.favicon, db.settings.favicon),
+          brandColor: clean(body.brandColor, db.settings.brandColor),
+          ctaText: clean(body.ctaText, db.settings.ctaText),
+          footerText: clean(body.footerText, db.settings.footerText),
+          disclaimer: clean(body.disclaimer, db.settings.disclaimer),
+          privacyPolicy: clean(body.privacyPolicy, db.settings.privacyPolicy),
+          affiliatePolicy: clean(body.affiliatePolicy, db.settings.affiliatePolicy),
+          supportedMarketplaces: Array.isArray(body.supportedMarketplaces) ? body.supportedMarketplaces.map(clean).filter(Boolean) : db.settings.supportedMarketplaces,
+          socialLinks: body.socialLinks || db.settings.socialLinks || {},
+          analytics: {
+            googleAnalyticsId: clean(body.analytics?.googleAnalyticsId, db.settings.analytics?.googleAnalyticsId),
+            metaPixelId: clean(body.analytics?.metaPixelId, db.settings.analytics?.metaPixelId),
+            tiktokPixelId: clean(body.analytics?.tiktokPixelId, db.settings.analytics?.tiktokPixelId)
+          }
+        };
+        return db.settings;
+      });
+      return send(res, 200, settings);
     }
 
     const collection = parts[2];
@@ -649,38 +673,40 @@ async function handleApi(req, res) {
       if (req.method === "GET") return send(res, 200, readDb()[collection]);
       if (req.method === "POST") {
         const body = await readBody(req);
-        const db = readDb();
-        const item = normalizers[collection](body, {}, db);
-        db[collection].unshift(item);
-        writeDb(db);
+        const item = await updateDb(db => {
+          const item = normalizers[collection](body, {}, db);
+          db[collection].unshift(item);
+          return item;
+        });
         return send(res, 201, item);
       }
-      const db = readDb();
-      const item = db[collection].find(x => x.id === parts[3]);
-      if (!item) return send(res, 404, { error: "Not found" });
       if (req.method === "PUT") {
         const body = await readBody(req);
-        const freshDb = readDb();
-        const freshItem = freshDb[collection].find(x => x.id === parts[3]);
-        if (!freshItem) return send(res, 404, { error: "Not found" });
-        const next = normalizers[collection](body, freshItem, freshDb);
-        freshDb[collection] = freshDb[collection].map(x => x.id === parts[3] ? next : x);
-        writeDb(freshDb);
+        const next = await updateDb(db => {
+          const item = db[collection].find(x => x.id === parts[3]);
+          if (!item) throw new Error("Not found");
+          const next = normalizers[collection](body, item, db);
+          db[collection] = db[collection].map(x => x.id === parts[3] ? next : x);
+          return next;
+        });
         return send(res, 200, next);
       }
       if (req.method === "DELETE") {
-        db[collection] = db[collection].filter(x => x.id !== parts[3]);
-        writeDb(db);
+        await updateDb(db => {
+          const before = db[collection].length;
+          db[collection] = db[collection].filter(x => x.id !== parts[3]);
+          if (before === db[collection].length) throw new Error("Not found");
+        });
         return send(res, 200, { ok: true });
       }
     }
 
     if (req.method === "POST" && url.pathname === "/api/admin/import") {
       const body = await readBody(req);
-      const db = readDb();
       if (!Array.isArray(body.products)) throw new Error("File import cần có mảng products");
-      body.products.forEach(product => db.products.unshift(normalizeProduct(product, {}, db)));
-      writeDb(db);
+      await updateDb(db => {
+        body.products.forEach(product => db.products.unshift(normalizeProduct(product, {}, db)));
+      });
       return send(res, 200, { ok: true, imported: body.products.length });
     }
 

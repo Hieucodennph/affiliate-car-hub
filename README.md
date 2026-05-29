@@ -227,7 +227,13 @@ Nen backup truoc khi import san pham hang loat.
 
 ## 8. Luu y khi nhieu nguoi dung
 
-Ban hien tai dung duoc cho public traffic nho/vua va mot admin chinh. Server da ghi file JSON bang atomic rename va doc DB moi truoc moi thao tac ghi de giam mat cap nhat.
+Ban hien tai dung duoc cho public traffic nho/vua va mot admin chinh. Server da co hang doi ghi JSON, atomic rename, session admin co thoi han va gioi han log tracking bang `MAX_TRACKING_EVENTS` de giam rui ro khi co nhieu request cung luc.
+
+Co the cau hinh so event tracking toi da:
+
+```bash
+export MAX_TRACKING_EVENTS=10000
+```
 
 Neu co cac truong hop sau, nen nang cap sang database that:
 
