@@ -1,0 +1,9 @@
+.git
+.vercel
+node_modules
+backups
+*.log
+.env
+.env.local
+server.out.log
+server.err.log

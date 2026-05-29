@@ -144,6 +144,15 @@ Kiem tra:
 curl http://127.0.0.1:3000/api/health
 ```
 
+Chay preflight truoc khi public:
+
+```bash
+NODE_ENV=production \
+ADMIN_PASSWORD_HASH='pbkdf2$120000$...$...' \
+PUBLIC_BASE_URL='https://your-domain.com' \
+npm run preflight
+```
+
 ### Cau hinh Nginx domain
 
 Tao file:
@@ -225,6 +234,12 @@ cp /var/www/autodeal/data/db.json /var/backups/autodeal/db-$(date +%F).json
 
 Nen backup truoc khi import san pham hang loat.
 
+Hoac dung script co san:
+
+```bash
+BACKUP_DIR=/var/backups/autodeal npm run backup
+```
+
 ## 8. Luu y khi nhieu nguoi dung
 
 Ban hien tai dung duoc cho public traffic nho/vua va mot admin chinh. Server da co hang doi ghi JSON, atomic rename, session admin co thoi han va gioi han log tracking bang `MAX_TRACKING_EVENTS` de giam rui ro khi co nhieu request cung luc.
@@ -251,7 +266,54 @@ Huong nang cap nen lam:
 - Queue/worker cho tracking click.
 - Auto import tu feed/API affiliate chinh thuc.
 
-## 9. Day code len GitHub
+## 9. Deploy Docker lau dai tren VPS
+
+Day la cach khuyen nghi neu muon dung ngay voi file JSON co persistent volume.
+
+Tao file `.env` tren VPS:
+
+```bash
+NODE_ENV=production
+PUBLIC_BASE_URL=https://your-domain.com
+ADMIN_USER=admin_cua_ban
+ADMIN_PASSWORD_HASH='pbkdf2$120000$...$...'
+MAX_TRACKING_EVENTS=10000
+```
+
+Build va chay:
+
+```bash
+docker compose up -d --build
+```
+
+Kiem tra:
+
+```bash
+docker compose ps
+curl http://127.0.0.1:3000/api/health
+```
+
+Du lieu duoc mount tai:
+
+```text
+./data/db.json
+./backups/
+```
+
+Backup:
+
+```bash
+docker compose exec autodeal npm run backup
+```
+
+Update code:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+## 10. Day code len GitHub
 
 Neu chua co repo:
 
@@ -275,7 +337,7 @@ git push -u origin main
 
 Can dang nhap GitHub hoac dung personal access token neu Git yeu cau.
 
-## 10. Deploy len Vercel
+## 11. Deploy len Vercel
 
 Du an da co:
 

@@ -6,3 +6,4 @@ npm-debug.log*
 server.out.log
 server.err.log
 *.tmp
+backups/

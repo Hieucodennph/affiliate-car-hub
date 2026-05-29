@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "check": "node --check server.js",
+    "preflight": "node scripts/production-check.js",
+    "backup": "node scripts/backup-db.js",
     "hash-password": "node -e \"const crypto=require('crypto');const p=process.argv[1];if(!p)throw new Error('Usage: npm run hash-password -- your_password');const salt=crypto.randomBytes(16).toString('hex');const it=120000;const h=crypto.pbkdf2Sync(p,salt,it,32,'sha256').toString('hex');console.log(['pbkdf2',it,salt,h].join('$'))\""
   },
   "engines": {

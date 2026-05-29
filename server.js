@@ -9,6 +9,7 @@ const ADMIN_USER = process.env.ADMIN_USER || "admin";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH || "";
 const NODE_ENV = process.env.NODE_ENV || "development";
+const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "";
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DB_FILE = process.env.DB_FILE ? path.resolve(process.env.DB_FILE) : path.join(ROOT, "data", "db.json");
@@ -127,6 +128,13 @@ function send(res, status, data, headers = {}) {
     ...headers
   });
   res.end(isText ? data : JSON.stringify(data));
+}
+
+function requestOrigin(req) {
+  if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL.replace(/\/+$/, "");
+  const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
+  const host = req.headers["x-forwarded-host"] || req.headers.host;
+  return `${proto}://${host}`;
 }
 
 function isAuthed(req) {
@@ -721,7 +729,7 @@ function serveStatic(req, res) {
   if (url.pathname === "/robots.txt") return send(res, 200, "User-agent: *\nAllow: /\nSitemap: /sitemap.xml", { "Content-Type": "text/plain; charset=utf-8" });
   if (url.pathname === "/sitemap.xml") {
     const db = publicDb(readDb());
-    const host = `${url.protocol}//${req.headers.host}`;
+    const host = requestOrigin(req);
     const pages = ["", "products", "categories", "deals", "compare", "blog", ...db.products.map(p => `products/${p.slug}`), ...db.categories.map(c => `categories/${c.slug}`), ...db.articles.map(a => `blog/${a.slug}`), ...db.landings.map(l => `landing/${l.slug}`)];
     return send(res, 200, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map(p => `<url><loc>${host}/${p}</loc></url>`).join("")}</urlset>`, { "Content-Type": "application/xml; charset=utf-8" });
   }

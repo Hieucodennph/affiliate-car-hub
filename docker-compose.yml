@@ -1,0 +1,19 @@
+services:
+  autodeal:
+    build: .
+    container_name: autodeal-affiliate-hub
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH}
+      DB_FILE: /app/data/db.json
+      BACKUP_DIR: /app/backups
+      MAX_TRACKING_EVENTS: ${MAX_TRACKING_EVENTS:-10000}
+    volumes:
+      - ./data:/app/data
+      - ./backups:/app/backups
