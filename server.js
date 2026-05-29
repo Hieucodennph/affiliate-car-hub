@@ -13,6 +13,9 @@ const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "";
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, "public");
 const DB_FILE = process.env.DB_FILE ? path.resolve(process.env.DB_FILE) : path.join(ROOT, "data", "db.json");
+const KV_REST_API_URL = process.env.KV_REST_API_URL || "";
+const KV_REST_API_TOKEN = process.env.KV_REST_API_TOKEN || "";
+const KV_DB_KEY = process.env.KV_DB_KEY || "affiliate-hub-db";
 const sessions = new Map();
 const loginAttempts = new Map();
 let dbWriteQueue = Promise.resolve();
@@ -105,12 +108,52 @@ function writeDb(db) {
   fs.renameSync(tmp, DB_FILE);
 }
 
+function useKvStore() {
+  return Boolean(KV_REST_API_URL && KV_REST_API_TOKEN);
+}
+
+async function kvCommand(command) {
+  const res = await fetch(KV_REST_API_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${KV_REST_API_TOKEN}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(command)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.error) throw new Error(data.error || `KV request failed: ${res.status}`);
+  return data.result;
+}
+
+async function readDbStore() {
+  if (!useKvStore()) return readDb();
+  const raw = await kvCommand(["GET", KV_DB_KEY]);
+  if (raw) {
+    const db = typeof raw === "string" ? JSON.parse(raw) : raw;
+    collections.forEach(name => {
+      if (!Array.isArray(db[name])) db[name] = [];
+    });
+    db.settings = db.settings || {};
+    return db;
+  }
+  const seed = readDb();
+  await writeDbStore(seed);
+  return seed;
+}
+
+async function writeDbStore(db) {
+  db.updatedAt = new Date().toISOString();
+  if (!useKvStore()) return writeDb(db);
+  await kvCommand(["SET", KV_DB_KEY, JSON.stringify(db)]);
+}
+
 function updateDb(mutator) {
   const next = dbWriteQueue.then(async () => {
-    const db = readDb();
+    const db = await readDbStore();
     const result = await mutator(db);
     if (db.events.length > MAX_EVENTS) db.events = db.events.slice(-MAX_EVENTS);
-    writeDb(db);
+    await writeDbStore(db);
     return result;
   });
   dbWriteQueue = next.catch(() => {});
@@ -593,7 +636,8 @@ async function handleApi(req, res) {
 
   try {
     if (req.method === "GET" && url.pathname === "/api/health") {
-      return send(res, 200, { ok: true, env: NODE_ENV, updatedAt: readDb().updatedAt || null });
+      const db = await readDbStore();
+      return send(res, 200, { ok: true, env: NODE_ENV, storage: useKvStore() ? "kv" : "json", updatedAt: db.updatedAt || null });
     }
 
     if (req.method === "POST" && url.pathname === "/api/auth/login") {
@@ -614,7 +658,7 @@ async function handleApi(req, res) {
       return send(res, 200, { ok: true });
     }
 
-    if (req.method === "GET" && url.pathname === "/api/public") return send(res, 200, publicDb(readDb()));
+    if (req.method === "GET" && url.pathname === "/api/public") return send(res, 200, publicDb(await readDbStore()));
 
     if (req.method === "POST" && url.pathname === "/api/track") {
       const body = await readBody(req);
@@ -636,8 +680,8 @@ async function handleApi(req, res) {
 
     if (url.pathname.startsWith("/api/admin") && !requireAuth(req, res)) return;
 
-    if (req.method === "GET" && url.pathname === "/api/admin/all") return send(res, 200, readDb());
-    if (req.method === "GET" && url.pathname === "/api/admin/dashboard") return send(res, 200, dashboard(readDb()));
+    if (req.method === "GET" && url.pathname === "/api/admin/all") return send(res, 200, await readDbStore());
+    if (req.method === "GET" && url.pathname === "/api/admin/dashboard") return send(res, 200, dashboard(await readDbStore()));
 
     if (req.method === "POST" && url.pathname === "/api/admin/products/from-url") {
       const body = await readBody(req);
@@ -678,7 +722,7 @@ async function handleApi(req, res) {
 
     const collection = parts[2];
     if (normalizers[collection]) {
-      if (req.method === "GET") return send(res, 200, readDb()[collection]);
+      if (req.method === "GET") return send(res, 200, (await readDbStore())[collection]);
       if (req.method === "POST") {
         const body = await readBody(req);
         const item = await updateDb(db => {
@@ -724,13 +768,13 @@ async function handleApi(req, res) {
   }
 }
 
-function serveStatic(req, res) {
+async function serveStatic(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   if (url.pathname === "/robots.txt") return send(res, 200, "User-agent: *\nAllow: /\nSitemap: /sitemap.xml", { "Content-Type": "text/plain; charset=utf-8" });
   if (url.pathname === "/sitemap.xml") {
-    const db = publicDb(readDb());
+    const db = publicDb(await readDbStore());
     const host = requestOrigin(req);
-    const pages = ["", "products", "categories", "deals", "compare", "blog", ...db.products.map(p => `products/${p.slug}`), ...db.categories.map(c => `categories/${c.slug}`), ...db.articles.map(a => `blog/${a.slug}`), ...db.landings.map(l => `landing/${l.slug}`)];
+    const pages = ["", "products", "categories", "deals", "compare", "blog", "privacy", "affiliate-policy", "contact", ...db.products.map(p => `products/${p.slug}`), ...db.categories.map(c => `categories/${c.slug}`), ...db.articles.map(a => `blog/${a.slug}`), ...db.landings.map(l => `landing/${l.slug}`)];
     return send(res, 200, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map(p => `<url><loc>${host}/${p}</loc></url>`).join("")}</urlset>`, { "Content-Type": "application/xml; charset=utf-8" });
   }
   let filePath = path.normalize(path.join(PUBLIC_DIR, url.pathname === "/" ? "index.html" : url.pathname));
@@ -748,8 +792,8 @@ function serveStatic(req, res) {
 }
 
 function requestHandler(req, res) {
-  if (req.url.startsWith("/api/")) return handleApi(req, res);
-  serveStatic(req, res);
+  const task = req.url.startsWith("/api/") ? handleApi(req, res) : serveStatic(req, res);
+  Promise.resolve(task).catch(error => send(res, 500, { error: error.message || "Internal server error" }));
 }
 
 if (require.main === module) {

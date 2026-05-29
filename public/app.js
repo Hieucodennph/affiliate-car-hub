@@ -95,7 +95,7 @@ function publicLayout(content) {
     ${content}
     <footer class="footer" id="contact"><div class="container footer-grid">
       <div><strong>${esc(s.siteName)}</strong><p>${esc(s.footerText)}</p><p class="fine">${esc(s.disclaimer)}</p></div>
-      <div><a href="/products" data-link>Sản phẩm</a><a href="/deals" data-link>Deal</a><a href="/blog" data-link>Tư vấn</a><a href="/admin/login" data-link>Quản trị</a></div>
+      <div><a href="/products" data-link>Sản phẩm</a><a href="/deals" data-link>Deal</a><a href="/blog" data-link>Tư vấn</a><a href="/affiliate-policy" data-link>Chính sách affiliate</a><a href="/privacy" data-link>Bảo mật</a><a href="/admin/login" data-link>Quản trị</a></div>
       <div><strong>Liên hệ</strong><p>Facebook, TikTok, YouTube cấu hình trong admin.</p><p class="fine">${esc(s.affiliatePolicy)}</p></div>
     </div></footer>`;
 }
@@ -298,6 +298,28 @@ async function renderLanding(slugValue) {
   setMeta(l.seoTitle || l.title, l.metaDescription || l.heroText, l.image);
   const products = state.data.products.filter(p => (l.productIds || []).includes(p.id));
   publicLayout(`<main><section class="campaign" style="background-image:url('${esc(l.image)}')"><div class="container campaign-inner"><span class="eyebrow">${esc(l.channel)}</span><h1>${esc(l.heroTitle)}</h1><p>${esc(l.heroText)}</p><a class="btn" href="#deals">Xem deal hôm nay</a></div></section><section id="deals" class="section"><div class="container"><h2>Sản phẩm trong chiến dịch</h2><div class="product-grid">${products.map(p => productCard(p)).join("")}</div></div></section><section class="section alt"><div class="container"><h2>FAQ</h2>${(l.faq || []).map(f => `<details open><summary>${esc(f.question)}</summary><p>${esc(f.answer)}</p></details>`).join("")}</div></section></main>`);
+}
+
+async function renderStaticPage(type) {
+  await loadPublic();
+  const s = state.data.settings;
+  const pages = {
+    privacy: {
+      title: "Chính sách bảo mật",
+      body: s.privacyPolicy || "Website chỉ lưu dữ liệu cần thiết cho quản trị nội dung và tracking cơ bản. Không bán dữ liệu cá nhân của người dùng."
+    },
+    "affiliate-policy": {
+      title: "Chính sách affiliate",
+      body: s.affiliatePolicy || s.disclaimer || "Website có thể nhận hoa hồng khi bạn mua hàng qua liên kết affiliate. Điều này không làm tăng giá sản phẩm của bạn."
+    },
+    contact: {
+      title: "Liên hệ",
+      body: "Bạn có thể cấu hình Facebook, TikTok, YouTube hoặc email liên hệ trong trang Admin -> Cài đặt."
+    }
+  };
+  const page = pages[type] || pages.contact;
+  setMeta(page.title, page.body);
+  publicLayout(`<main class="section"><div class="container text-page"><span class="eyebrow">${esc(s.siteName)}</span><h1>${esc(page.title)}</h1><p class="lead">${esc(page.body)}</p><div class="info-grid"><section class="info-card"><h3>Minh bạch</h3><p>Giá, voucher, freeship và tồn kho có thể thay đổi trên từng sàn.</p></section><section class="info-card"><h3>Không phóng đại</h3><p>Nội dung chỉ hỗ trợ tham khảo, không cam kết kết quả tuyệt đối.</p></section><section class="info-card"><h3>Link mua</h3><p>CTA affiliate luôn mở sang sàn trong tab mới để bạn kiểm tra trước khi mua.</p></section></div></div></main>`);
 }
 
 function notFound() {
@@ -607,6 +629,9 @@ async function router() {
   if (path === "/blog") return renderBlog();
   if (path.startsWith("/blog/")) return renderBlog(path.split("/").pop());
   if (path.startsWith("/landing/")) return renderLanding(path.split("/").pop());
+  if (path === "/privacy") return renderStaticPage("privacy");
+  if (path === "/affiliate-policy") return renderStaticPage("affiliate-policy");
+  if (path === "/contact") return renderStaticPage("contact");
   return renderHome();
 }
 

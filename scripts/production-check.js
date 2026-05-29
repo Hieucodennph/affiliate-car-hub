@@ -3,6 +3,7 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const dbFile = process.env.DB_FILE ? path.resolve(process.env.DB_FILE) : path.join(root, "data", "db.json");
+const useKv = Boolean(process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN);
 const errors = [];
 const warnings = [];
 
@@ -18,7 +19,9 @@ if (process.env.NODE_ENV === "production" && !process.env.ADMIN_PASSWORD_HASH) {
   fail("NODE_ENV=production requires ADMIN_PASSWORD_HASH.");
 }
 
-if (!fs.existsSync(dbFile)) {
+if (useKv) {
+  console.log("KV storage detected. File writability check skipped.");
+} else if (!fs.existsSync(dbFile)) {
   fail(`DB file not found: ${dbFile}`);
 } else {
   try {
@@ -31,13 +34,15 @@ if (!fs.existsSync(dbFile)) {
   }
 }
 
-try {
-  const dir = path.dirname(dbFile);
-  const probe = path.join(dir, `.write-test-${Date.now()}.tmp`);
-  fs.writeFileSync(probe, "ok");
-  fs.unlinkSync(probe);
-} catch (error) {
-  fail(`DB directory is not writable: ${error.message}`);
+if (!useKv) {
+  try {
+    const dir = path.dirname(dbFile);
+    const probe = path.join(dir, `.write-test-${Date.now()}.tmp`);
+    fs.writeFileSync(probe, "ok");
+    fs.unlinkSync(probe);
+  } catch (error) {
+    fail(`DB directory is not writable: ${error.message}`);
+  }
 }
 
 if (!process.env.PUBLIC_BASE_URL) {

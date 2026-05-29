@@ -359,13 +359,26 @@ Co the import repo GitHub vao Vercel:
 NODE_ENV=production
 ADMIN_USER=admin_cua_ban
 ADMIN_PASSWORD_HASH=pbkdf2$120000$...$...
+PUBLIC_BASE_URL=https://your-domain.vercel.app
 ```
 
-Luu y rat quan trong ve Vercel:
+### Database dung duoc lau dai tren Vercel
+
+De admin CRUD/tracking luu du lieu ben vung tren Vercel, tao Vercel KV hoac Upstash Redis REST database va them env:
+
+```text
+KV_REST_API_URL=https://...
+KV_REST_API_TOKEN=...
+KV_DB_KEY=affiliate-hub-db
+```
+
+Khi co `KV_REST_API_URL` va `KV_REST_API_TOKEN`, backend se tu dung KV thay cho `data/db.json`. Neu KV chua co du lieu, server se seed du lieu mau tu `data/db.json` len KV o lan doc dau tien.
+
+Luu y neu khong cau hinh KV:
 
 - Vercel serverless khong luu thay doi file `data/db.json` lau dai.
 - Public site, route, API doc du lieu seed co the chay.
 - Admin CRUD/tracking tren Vercel chi phu hop demo neu chua co database ngoai.
-- De dung thuc te tren Vercel, can chuyen data sang database nhu Vercel Postgres, Neon, Supabase hoac Turso.
+- De dung thuc te tren Vercel, can dung KV nhu tren hoac chuyen sang database nhu Vercel Postgres, Neon, Supabase hoac Turso.
 
 Neu muon dung that ngay khong doi code database, nen deploy VPS/Render/Railway co persistent disk theo muc 5. Neu bat buoc dung Vercel production, buoc tiep theo nen migrate `data/db.json` sang Postgres.
